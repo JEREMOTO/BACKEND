@@ -26,6 +26,13 @@ const sanitizeUser = (u) => ({
   empleado_id: u.empleado_id,
 });
 
+const cookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  maxAge: 1000 * 60 * 60 * 8,
+};
+
 export const login = async (req, res) => {
   const { usuario, contrasena } = req.body;
 
@@ -79,12 +86,7 @@ export const login = async (req, res) => {
       usuario: user.usuario,
     });
 
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 1000 * 60 * 60 * 8,
-    });
+    res.cookie("token", token, cookieOptions);
 
     await registrarAlerta({
       usuario_id: user.usuario_id,
@@ -96,10 +98,14 @@ export const login = async (req, res) => {
       prioridad: "Baja",
     });
 
+    const userSafe = sanitizeUser(user);
+
     return res.json({
       ok: true,
       msg: "Login exitoso",
-      usuario: sanitizeUser(user),
+      token,
+      user: userSafe,
+      usuario: userSafe,
     });
   } catch (error) {
     console.error("[LOGIN ERROR]:", error);
@@ -344,16 +350,12 @@ export const forgotPassword = async (req, res) => {
       html: `
         <div style="font-family: Arial, sans-serif; line-height: 1.6;">
           <h2>Recuperación de contraseña</h2>
-
           <p>Hola ${user.nombres || ""} ${user.apellidos || ""},</p>
-
           <p>
             Se solicitó recuperar la contraseña del usuario 
             <strong>${user.usuario}</strong>.
           </p>
-
           <p>Tu código de verificación es:</p>
-
           <div style="
             font-size: 28px;
             font-weight: bold;
@@ -365,9 +367,7 @@ export const forgotPassword = async (req, res) => {
           ">
             ${codigo}
           </div>
-
           <p>Este código vence en 10 minutos.</p>
-
           <p>Si no solicitaste este cambio, ignora este mensaje.</p>
         </div>
       `,
@@ -499,6 +499,10 @@ export const me = async (req, res) => {
 
     const result = await pool.query(query, [usuarioId]);
 
+    if (result.rowCount === 0) {
+      return sendError(res, 404, "Usuario no encontrado");
+    }
+
     return res.json({
       ok: true,
       user: result.rows[0],
@@ -525,7 +529,11 @@ export const logout = async (req, res) => {
     });
   }
 
-  res.clearCookie("token");
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  });
 
   return res.json({
     ok: true,
